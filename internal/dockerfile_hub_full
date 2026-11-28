@@ -1,0 +1,47 @@
+# Build the web UI too, so the image can be built straight from a git URL
+# (internal/site/dist is gitignored; upstream CI builds it before docker build).
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-alpine AS site
+WORKDIR /site
+COPY internal/site/package.json internal/site/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY internal/site ./
+RUN bunx lingui compile && bunx vite build
+
+FROM --platform=$BUILDPLATFORM golang:alpine AS builder
+
+WORKDIR /app
+
+# Download Go modules
+COPY ../go.mod ../go.sum ./
+RUN go mod download
+
+# Copy source files
+COPY . ./
+COPY --from=site /site/dist ./internal/site/dist
+
+RUN apk add --no-cache \
+    unzip \
+    ca-certificates
+
+RUN update-ca-certificates
+
+# Build
+ARG TARGETOS TARGETARCH TARGETVARIANT
+RUN if [ "$TARGETARCH" = "arm" ] && [ -n "$TARGETVARIANT" ]; then \
+    export GOARM="${TARGETVARIANT#v}"; \
+  fi; \
+  CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-w -s" -o /beszel ./internal/cmd/hub
+
+# ? -------------------------
+FROM scratch
+
+COPY --from=builder /beszel /
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+
+# Ensure data persistence across container recreations
+VOLUME ["/beszel_data"]
+
+EXPOSE 8090
+
+ENTRYPOINT [ "/beszel" ]
+CMD ["serve", "--http=0.0.0.0:8090"]
