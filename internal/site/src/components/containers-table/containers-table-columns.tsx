@@ -8,6 +8,7 @@ import {
 	ClockIcon,
 	ContainerIcon,
 	CpuIcon,
+	ExternalLinkIcon,
 	LayersIcon,
 	MemoryStickIcon,
 	ServerIcon,
@@ -19,6 +20,8 @@ import { t } from "@lingui/core/macro"
 import { $allSystemsById } from "@/lib/stores"
 import { useStore } from "@nanostores/react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip"
+import { Fragment } from "react"
+import { portLinks, reachableHost } from "@/lib/container-ports"
 
 // Unit names and their corresponding number of seconds for converting docker status strings
 const unitSeconds = [
@@ -155,21 +158,44 @@ export const containerChartCols: ColumnDef<ContainerRecord>[] = [
 		),
 		sortingFn: (a, b) => getPortValue(a.original.ports) - getPortValue(b.original.ports),
 		minSize: 147,
-		cell: ({ getValue }) => {
+		cell: ({ getValue, row }) => {
+			const allSystems = useStore($allSystemsById)
 			const val = getValue() as string | undefined
 			if (!val) {
 				return <div className="ms-1.5 text-muted-foreground">-</div>
 			}
-			const className = "ms-1 w-27 block truncate tabular-nums"
+			const host = reachableHost(allSystems[row.original.system]?.host, window.location.hostname)
+			const links = portLinks(val, host).map(({ label, href }, i) => (
+				<Fragment key={label}>
+					{i > 0 && ", "}
+					{href ? (
+						<a
+							href={href}
+							target="_blank"
+							rel="noopener noreferrer"
+							className="hover:underline"
+							onClick={(event) => event.stopPropagation()}
+						>
+							{label}
+							<ExternalLinkIcon className="inline size-3 ms-0.5 align-[-1px] text-muted-foreground" aria-hidden="true" />
+						</a>
+					) : (
+						label
+					)}
+				</Fragment>
+			))
+			const className = "ms-1 w-32 block truncate tabular-nums"
 			if (val.length > 14) {
 				return (
 					<Tooltip>
-						<TooltipTrigger className={className}>{val}</TooltipTrigger>
-						<TooltipContent>{val}</TooltipContent>
+						<TooltipTrigger asChild>
+							<span className={className}>{links}</span>
+						</TooltipTrigger>
+						<TooltipContent>{links}</TooltipContent>
 					</Tooltip>
 				)
 			}
-			return <span className={className}>{val}</span>
+			return <span className={className}>{links}</span>
 		},
 	},
 	{
